@@ -8,10 +8,11 @@ import {SeasonSim, COL_W, occludedAt, seasonOf, K_LEAF, K_DROP, K_PETAL, K_MOTE}
 
 const PAD = 4;
 const SINK = 3;
-const PAINT_S = 0.09;
+const PAINT_S = 0.22;
+const PAINT_SWEEP_S = 0.06;
 const DOCK_MEMORY_S = 90;
 const FALLBACK_MS = 120;
-const SURFACE_S = 0.03;
+const SURFACE_S = 0.12;
 const RAY_Q = 4;
 const RAY_SLICES = 10;
 const LEAF_COLORS = [[201, 64, 27], [232, 122, 28], [240, 184, 40], [150, 82, 28], [176, 52, 38], [214, 150, 40]];
@@ -43,6 +44,9 @@ export class Overlay {
         this._surfAt = 0;
         this._surfDt = 0;
         this._surfList = null;
+        this._nudgeAt = 0;
+        this._ptrNear = false;
+        this._grabbing = false;
         this._flakeActors = [];
         this._flakeVis = new Uint8Array(1400);
         this._fw = new Float32Array(1400);
@@ -80,6 +84,8 @@ export class Overlay {
         this._sigs.push([this._settings, this._settings.connect('changed', (_s, key) => this._onSetting(key))]);
         this._sigs.push([Main.layoutManager, Main.layoutManager.connect('monitors-changed', () => this._resize())]);
         this._sigs.push([global.display, global.display.connect('restacked', () => this._keepBehindWindows())]);
+        this._sigs.push([global.display, global.display.connect('grab-op-begin', () => { this._grabbing = true; })]);
+        this._sigs.push([global.display, global.display.connect('grab-op-end', () => { this._grabbing = false; })]);
         this._sigs.push([global.stage, global.stage.connect('before-update', () => this._onBeforeUpdate())]);
         for (const name of DRAG_BEGIN)
             this._sigs.push([Main.overview, Main.overview.connect(name, () => this._setDragging(true))]);
@@ -111,6 +117,7 @@ export class Overlay {
         this._rays = null;
         this._frameDriven = false;
         this._poked = false;
+        this._grabbing = false;
     }
 
     get season() {
@@ -309,11 +316,17 @@ export class Overlay {
     _onBeforeUpdate() {
         if (!this._root) return;
         try {
+            const now = GLib.get_monotonic_time() / 1e6;
             if (this._frameDriven) {
-                const now = GLib.get_monotonic_time() / 1e6;
-                if (!this._last || now - this._last >= 0.8 / Math.max(1, this._cfg.fps)) this._run();
+                const minDt = 1 / Math.max(1, this._cfg.fps);
+                if (!this._last || now - this._last >= minDt * 0.92) this._run();
             }
-            if (this._root && this._root.visible && this._tracked.length) this._nudgeWindowPiles();
+            if (this._root && this._root.visible && this._cfg.windowSnow && this._tracked.length) {
+                if (this._grabbing || now - this._nudgeAt >= 0.05) {
+                    this._nudgeAt = now;
+                    this._nudgeWindowPiles();
+                }
+            }
         } catch (e) {
             console.error(`Seasons: error in frame hook: ${e}`);
         }
@@ -374,10 +387,11 @@ export class Overlay {
             this._sim.syncSurfaces(this._surfList, this._surfDt);
             this._surfDt = 0;
         }
+        this._ptrNear = this._sim.pointerNear(ptr);
         this._sim.step(dt, ptr);
         this._render(now);
 
-        if (this._sim.busy || this._sim.pointerNear(ptr)) {
+        if (this._sim.busy || this._ptrNear) {
             this._frameDriven = true;
             this._ensureTimer(FALLBACK_MS);
         } else {
@@ -519,7 +533,9 @@ export class Overlay {
             try {
                 const a = t.actor;
                 if (!a || a === this._root || !a.visible || !a.mapped) return;
+                if (a.opacity === 0 || (typeof a.get_paint_opacity === 'function' && a.get_paint_opacity() === 0)) return;
                 const target = (a.dash && typeof a.dash.get_transformed_position === 'function') ? a.dash : a;
+                if (target.opacity === 0 || (typeof target.get_paint_opacity === 'function' && target.get_paint_opacity() === 0)) return;
                 const [x, y] = target.get_transformed_position();
                 const [w, h] = target.get_transformed_size();
                 if (!(w >= 120 && h >= 16 && h <= 260)) return;
@@ -593,8 +609,7 @@ export class Overlay {
             style = `background-color: rgba(255,244,190,${alpha}); border-radius: ${w}px; box-shadow: 0 0 ${w * 2 + 2}px rgba(255,232,140,0.85);`;
         } else {
             w = h = flakePx(sim.fsz[i]);
-            const outline = w >= 4 ? 'border: 1px solid rgba(105,135,180,0.32);' : '';
-            style = `background-color: rgba(255,255,255,${alpha}); border-radius: ${w}px; ${outline}`;
+            style = `background-color: rgba(255,255,255,${alpha}); border-radius: ${w}px;`;
         }
         const a = new St.Widget({reactive: false, width: w, height: h, style});
         if (kind === K_LEAF || kind === K_DROP || kind === K_PETAL) a.set_pivot_point(0.5, 0.5);
@@ -643,8 +658,7 @@ export class Overlay {
             const c = kind === 1 ? '225,238,255' : '165,200,240';
             return `background-color: rgb(${c}); border-radius: ${s}px;`;
         }
-        const outline = (kind !== 1 && s >= 3) ? 'border: 1px solid rgba(105,135,180,0.32);' : '';
-        return `background-color: rgb(255,255,255); border-radius: ${s}px; ${outline}`;
+        return `background-color: rgb(255,255,255); border-radius: ${s}px;`;
     }
 
     _renderParticles(sim) {
@@ -712,7 +726,8 @@ export class Overlay {
             if (e.w !== w || e.h !== h) { e.area.set_size(w, h); e.w = w; e.h = h; e.stale = true; }
             if (e.px !== px || e.py !== py) { e.area.set_position(px, py); e.px = px; e.py = py; }
             if (!e.vis) { e.area.show(); e.vis = true; e.stale = true; }
-            if ((p.dirty || e.stale) && now - e.t >= PAINT_S) {
+            const paintInterval = this._ptrNear ? PAINT_SWEEP_S : PAINT_S;
+            if ((p.dirty || e.stale) && now - e.t >= paintInterval) {
                 e.area.queue_repaint();
                 e.t = now; p.dirty = false; e.stale = false;
             }

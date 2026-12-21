@@ -12,8 +12,9 @@ const settings = M.makeSettings({
 const w1 = M.makeWindow(1, 100, 120, 600, 400);
 const w2 = M.makeWindow(2, 500, 300, 700, 380);
 M.globalMock._windows = [w1, w2];
-const dock = new (await import('./mocks.mjs')).St.Widget({ x: 491, y: 700, width: 384, height: 68 });
-M.Main.layoutManager._trackedActors = [{ actor: dock }];
+const dock = new M.St.Widget({ x: 491, y: 700, width: 384, height: 68 });
+const hiddenEdgeActivator = new M.St.Widget({ name: 'dock-edge-activator', x: 400, y: 743, width: 560, height: 25, opacity: 0 });
+M.Main.layoutManager._trackedActors = [{ actor: dock }, { actor: hiddenEdgeActivator }];
 
 const ov = new Overlay(settings);
 M.uiGroup.add_child(M.globalMock.window_group);
@@ -37,6 +38,7 @@ const sim = ov._sim;
 const keys = [...sim.piles.keys()].sort();
 console.log('surfaces:', keys.join(', '));
 assert(keys.includes('ground:0') && keys.includes('w1') && keys.includes('w2') && keys.includes('dock:0'), 'all surfaces found');
+assert(!keys.includes('dock:1'), 'invisible zero-opacity edge activator is ignored');
 assert(sim.aliveFlakes > 50, 'snow is falling: ' + sim.aliveFlakes);
 assert(M.stats.repaints > 0 && M.stats.cairoCalls > 0, 'drifts are painted (repaints=' + M.stats.repaints + ')');
 const gnd = sim.piles.get('ground:0');
@@ -50,6 +52,11 @@ M.globalMock._windows.pop();
 run(3);
 assert(sim.piles.get('w1').occl.length === 0, 'once the window is gone the edge is clear');
 console.log(`after 60 s: flakes=${sim.aliveFlakes}, ground=${gnd.maxH.toFixed(1)}, w1=${w1p.maxH.toFixed(1)}, dock=${sim.piles.get('dock:0').maxH.toFixed(1)}`);
+
+settings.set('dock-snow', false); run(5);
+assert(sim.piles.get('ground:0').occl.length === 0, 'with dock-snow off, snow falls to the full bottom with no dock occlusion');
+settings.set('dock-snow', true); run(5);
+assert(sim.piles.get('ground:0').occl.length === 1, 're-enabling dock-snow restores dock occlusion');
 
 const w3 = M.makeWindow(3, 0, 32, 1366, 736);
 M.globalMock._windows.push(w3);
@@ -106,7 +113,9 @@ assert(ov._root.visible === true, 'visible again after fullscreen');
     const area = ov._pileAreas.get('w1')?.area;
     assert(area, 'w1 has a drift area');
     w1.win.x = 340; w1.win.y = 90;
+    M.globalMock.emit(M.globalMock.display, 'grab-op-begin');
     M.globalMock.emit(M.globalMock.stage, 'before-update');
+    M.globalMock.emit(M.globalMock.display, 'grab-op-end');
     assert(area.x === 340 + 10 - 4, 'a frame hook moves the drift together with the window: x=' + area.x);
     assert(area.y < 90 && area.y > 90 - 40, 'a frame hook moves the drift together with the window: y=' + area.y);
     w1.win.x = 100; w1.win.y = 120; run(10);
