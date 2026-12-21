@@ -5,6 +5,7 @@ import Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {SeasonSim, COL_W, occludedAt, seasonOf, K_LEAF, K_DROP, K_PETAL, K_MOTE} from './sim.js';
+import {WinterScene} from './scene.js';
 
 const PAD = 4;
 const SINK = 3;
@@ -65,6 +66,7 @@ export class Overlay {
         this._pileAreas = new Map();
         this._hv = new Float32Array(2048);
         this._dockMem = new Map();
+        this._scene = new WinterScene(this._sim);
         this._sigs = [];
     }
 
@@ -76,6 +78,7 @@ export class Overlay {
         this._root.add_child(this._rayLayer);
         this._root.add_child(this._pileLayer);
         this._root.add_child(this._flakeLayer);
+        this._scene.attach(this._root, this._flakeLayer);
 
         this._readSettings();
         this._attach();
@@ -103,6 +106,7 @@ export class Overlay {
         }
         for (const [obj, id] of this._sigs) obj.disconnect(id);
         this._sigs = [];
+        this._scene?.destroy();
         if (this._root) {
             this._detach();
             this._root.destroy();
@@ -140,6 +144,20 @@ export class Overlay {
         this._wake();
     }
 
+    launchTruck() {
+        if (!this._root) return false;
+        const ok = this._scene.launchTruck();
+        if (ok) this._wake();
+        return ok;
+    }
+
+    throwSnowball() {
+        if (!this._root) return false;
+        const ok = this._scene.throwSnowball(this._ptr);
+        if (ok) this._wake();
+        return ok;
+    }
+
     _readSettings() {
         const s = this._settings;
         const prevSeason = this._cfg.season;
@@ -163,12 +181,19 @@ export class Overlay {
             behind: s.get_boolean('behind-windows'),
             hideFs: s.get_boolean('hide-on-fullscreen'),
             fps: s.get_int('fps'),
+            winterScene: s.get_boolean('winter-scene'),
+            winterHouse: s.get_boolean('winter-house'),
+            winterTree: s.get_boolean('winter-tree'),
+            winterSnowman: s.get_boolean('winter-snowman'),
+            winterLights: s.get_boolean('winter-lights'),
+            winterTruckAuto: s.get_boolean('winter-truck-auto'),
         };
         const c = this._cfg;
         this._sim.configure({
             intensity: c.intensity, density: c.density, wind: c.wind, accumulate: c.accumulate,
             melt: c.melt, cursor: c.cursor, flakeScale: c.flakeSize, depositRate: c.accSpeed, season: c.season,
         });
+        this._scene?.configure(c);
         if (prevSeason !== undefined && prevSeason !== c.season) {
             this._rayDirty = true;
             if (c.enabled && c.intensity !== 'off') this._sim.prefill();
@@ -182,6 +207,10 @@ export class Overlay {
         const wasIntensity = this._cfg.intensity;
         if (key === 'clear-counter') {
             this._sim.clear();
+        } else if (key === 'truck-counter') {
+            this._scene.launchTruck();
+        } else if (key === 'snowball-counter') {
+            this._scene.throwSnowball(this._ptr);
         } else {
             this._readSettings();
             if (key === 'behind-windows') {
@@ -261,6 +290,7 @@ export class Overlay {
         this._root.set_position(0, 0);
         this._root.set_size(W, H);
         this._sim.resize(W, H);
+        this._scene?.resize();
         for (const p of this._sim.piles.values()) p.dirty = true;
         this._wake();
     }
@@ -389,9 +419,10 @@ export class Overlay {
         }
         this._ptrNear = this._sim.pointerNear(ptr);
         this._sim.step(dt, ptr);
+        this._scene?.step(dt, now, ptr);
         this._render(now);
 
-        if (this._sim.busy || this._ptrNear) {
+        if (this._sim.busy || this._scene?.busy || this._ptrNear) {
             this._frameDriven = true;
             this._ensureTimer(FALLBACK_MS);
         } else {

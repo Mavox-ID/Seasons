@@ -1,0 +1,80 @@
+import * as M from './mocks.mjs';
+globalThis.global = M.globalMock;
+const { Overlay } = await import('../extension/overlay.js');
+
+const assert = (c, m) => { if (!c) { console.error('FAIL:', m); process.exit(1); } };
+
+const settings = M.makeSettings({
+    enabled: true, season: 'winter', intensity: 'steady', density: 1, 'flake-size': 1, wind: 0.8, accumulate: true, 'accumulation-speed': 2,
+    melt: false, 'ground-snow': true, 'ground-depth': 24, 'window-snow': false, 'dock-snow': false, 'ledge-depth': 12,
+    'cursor-interaction': true, 'behind-windows': false, 'hide-on-fullscreen': true, fps: 30,
+    'winter-scene': true, 'winter-house': true, 'winter-tree': true, 'winter-snowman': true, 'winter-lights': true, 'winter-truck-auto': false,
+});
+
+M.uiGroup.add_child(M.globalMock.window_group);
+const ov = new Overlay(settings);
+ov.enable();
+
+const run = n => { for (let i = 0; i < n; i++) if (!M.runNextTimer()) return i; return n; };
+run(3);
+
+const sc = ov._scene;
+assert(sc._root.visible === true, 'winter scene visible in winter');
+assert(sc._house.visible && sc._houseLights.visible, 'christmas house and lights visible');
+assert(sc._tree.visible && sc._treeLights.visible, 'christmas tree and lights visible');
+assert(sc._snowman.visible, 'snowman visible');
+assert(M.stats.repaints > 0 && M.stats.cairoCalls > 0, 'scene props painted with valid Cairo calls');
+
+// Lights toggle
+settings.set('winter-lights', false); run(2);
+assert(!sc._houseLights.visible && !sc._treeLights.visible, 'twinkling lights toggle off');
+settings.set('winter-lights', true); run(2);
+assert(sc._houseLights.visible && sc._treeLights.visible, 'twinkling lights toggle back on');
+
+// Fill ground snow and test snow cleaner truck plowing
+const gnd = ov._sim.piles.get('ground:0');
+assert(gnd, 'ground pile exists');
+gnd.cols.fill(10);
+gnd.maxH = 10;
+const sumGround = () => gnd.cols.reduce((a, b) => a + b, 0);
+const beforeTruck = sumGround();
+
+assert(ov.launchTruck() === true, 'snow cleaner truck launched');
+assert(sc._truckActive === true && sc._truck.visible === true, 'truck active and visible');
+assert(sc.busy === true, 'scene reports busy while truck drives');
+
+// Advance enough frames for truck to cross 1366px at 115px/s (~13s + margin)
+run(30 * 16);
+const afterTruck = sumGround();
+assert(sc._truckActive === false && sc._truck.visible === false, 'truck hides after crossing screen');
+assert(afterTruck < beforeTruck * 0.25, `truck plowed ground snow: ${beforeTruck.toFixed(0)} → ${afterTruck.toFixed(0)}`);
+console.log(`truck plowed ground: ${beforeTruck.toFixed(0)} → ${afterTruck.toFixed(0)}`);
+
+// Test snowball throw, arc, burst, and deposit
+const beforeBall = sumGround();
+assert(ov.throwSnowball() === true, 'snowball launched');
+assert(sc._snowballs.length === 1 && sc.busy === true, 'snowball tracked while flying');
+run(30 * 4);
+assert(sc._snowballs.length === 0, 'snowball burst after landing');
+console.log(`snowball burst & deposited: ${beforeBall.toFixed(0)} → ${sumGround().toFixed(0)}`);
+
+// Test season switching hides winter props
+settings.set('season', 'summer'); run(3);
+assert(sc._root.visible === false, 'winter scene hidden in summer');
+assert(ov.launchTruck() === false, 'truck blocked outside winter');
+assert(ov.throwSnowball() === false, 'snowball blocked outside winter');
+
+settings.set('season', 'winter'); run(3);
+assert(sc._root.visible === true && sc._house.visible && sc._tree.visible && sc._snowman.visible, 'winter scene returns in winter');
+
+// Individual prop toggles
+settings.set('winter-house', false); run(1);
+assert(!sc._house.visible && !sc._houseLights.visible, 'house toggle works');
+settings.set('winter-tree', false); run(1);
+assert(!sc._tree.visible && !sc._treeLights.visible, 'tree toggle works');
+settings.set('winter-snowman', false); run(1);
+assert(!sc._snowman.visible, 'snowman toggle works');
+
+ov.disable();
+console.log(`actors created ${M.stats.actorsCreated}, destroyed ${M.stats.actorsDestroyed}`);
+console.log('OK');
