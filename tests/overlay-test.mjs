@@ -47,16 +47,16 @@ assert(gnd.occl.length === 1 && gnd.occl[0][0] === 491, 'the dock occludes the g
 const w1p = sim.piles.get('w1');
 const w4 = M.makeWindow(4, 300, 60, 300, 220);
 M.globalMock._windows.push(w4);
-run(3);
+run(12);
 assert(sim.piles.get('w1').occl.some(o => o[0] === 300 && o[1] === 600), 'the upper window covers w1 edge');
 M.globalMock._windows.pop();
-run(3);
+run(12);
 assert(sim.piles.get('w1').occl.length === 0, 'once the window is gone the edge is clear');
 console.log(`after 60 s: flakes=${sim.aliveFlakes}, ground=${gnd.maxH.toFixed(1)}, w1=${w1p.maxH.toFixed(1)}, dock=${sim.piles.get('dock:0').maxH.toFixed(1)}`);
 
-settings.set('dock-snow', false); run(5);
+settings.set('dock-snow', false); run(8);
 assert(sim.piles.get('ground:0').occl.length === 0, 'with dock-snow off, snow falls to the full bottom with no dock occlusion');
-settings.set('dock-snow', true); run(5);
+settings.set('dock-snow', true); run(8);
 assert(sim.piles.get('ground:0').occl.length === 1, 're-enabling dock-snow restores dock occlusion');
 
 const w3 = M.makeWindow(3, 0, 32, 1366, 736);
@@ -66,16 +66,16 @@ assert(!sim.piles.has('w3'), 'no drift on a maximized window');
 M.globalMock._windows.pop();
 
 w2.win.minimized = true;
-run(2);
+run(8);
 assert(!sim.piles.has('w2'), 'a minimized window loses its drift');
 assert(sim.alivePart > 0 || sim.piles.get('ground:0').maxH > 0, 'the lumps fell');
 w2.win.minimized = false;
 
 w1.win.ws = 'ws2'; w1.visible = false;
-run(5);
+run(8);
 assert(sim.piles.get('w1')?.hidden === true, 'window on another workspace: drift hidden but alive');
 w1.win.ws = 'ws1'; w1.visible = true;
-run(5);
+run(8);
 assert(sim.piles.get('w1')?.hidden === false, 'back again — the drift is still there');
 
 settings.set('intensity', 'off'); run(30 * 45);
@@ -122,17 +122,17 @@ assert(ov._root.visible === true, 'visible again after fullscreen');
     w1.win.x = 100; w1.win.y = 120; run(10);
 
     M.Main.wm._workspaceAnimation = { _switchData: {} };
-    run(4);
+    run(8);
     assert(sim.piles.get('w1')?.hidden === true, 'drifts on windows are hidden while workspaces slide');
     M.Main.wm._workspaceAnimation = { _switchData: null };
-    run(4);
+    run(8);
     assert(sim.piles.get('w1')?.hidden === false, 'drifts are back after the workspace switch');
 
     w1.posOverride = [w1.win.x + 1500, w1.win.y];
-    run(4);
+    run(8);
     assert(sim.piles.get('w1')?.hidden === true, 'a window animated far from its frame hides its drift');
     w1.posOverride = null;
-    run(4);
+    run(8);
 
     M.globalMock.emit(M.Main.overview, 'window-drag-begin');
     run(2);

@@ -13,7 +13,7 @@ const PAINT_S = 0.45;
 const PAINT_SWEEP_S = 0.07;
 const DOCK_MEMORY_S = 90;
 const FALLBACK_MS = 120;
-const SURFACE_S = 0.35;
+const SURFACE_S = 0.20;
 const RAY_Q = 4;
 const RAY_SLICES = 10;
 const LEAF_COLORS = [[201, 64, 27], [232, 122, 28], [240, 184, 40], [150, 82, 28], [176, 52, 38], [214, 150, 40]];
@@ -333,11 +333,6 @@ export class Overlay {
 
     _onTimer() {
         if (!this._root) return;
-        const now = GLib.get_monotonic_time() / 1e6;
-        if (this._frameDriven && this._last && now - this._last < 0.06) {
-            this._arm(FALLBACK_MS);
-            return;
-        }
         this._run();
     }
 
@@ -358,15 +353,14 @@ export class Overlay {
         if (!this._root) return;
         try {
             const now = GLib.get_monotonic_time() / 1e6;
+            if (this._grabbing && this._root.visible && this._cfg.windowSnow && this._tracked.length) {
+                this._nudgeAt = now;
+                this._nudgeWindowPiles();
+                return;
+            }
             if (this._frameDriven) {
                 const minDt = 1 / Math.max(1, this._cfg.fps);
                 if (!this._last || now - this._last >= minDt * 0.92) this._run();
-            }
-            if (this._root && this._root.visible && this._cfg.windowSnow && this._tracked.length) {
-                if (this._grabbing || now - this._nudgeAt >= 0.05) {
-                    this._nudgeAt = now;
-                    this._nudgeWindowPiles();
-                }
             }
         } catch (e) {
             console.error(`Seasons: error in frame hook: ${e}`);
@@ -433,9 +427,14 @@ export class Overlay {
         this._scene?.step(dt, now, ptr);
         this._render(now);
 
+        if (this._root && this._root.visible && this._cfg.windowSnow && this._tracked.length && !this._grabbing && now - this._nudgeAt >= 0.08) {
+            this._nudgeAt = now;
+            this._nudgeWindowPiles();
+        }
+
         if (this._sim.busy || this._scene?.busy || this._ptrNear) {
             this._frameDriven = true;
-            this._ensureTimer(FALLBACK_MS);
+            this._arm(Math.round(1000 / Math.max(1, c.fps)));
         } else {
             this._frameDriven = false;
             if (this._sim.piles.size > 0) this._arm(250);

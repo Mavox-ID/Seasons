@@ -77,16 +77,24 @@ settings.set('winter-truck-auto', false);
 
 // Test cursor snowball head placement even when cursor is raised above the ground pile (y = 700, ground = 768)
 ov.clear();
-M.globalMock.pointer = [720, 420];
+M.globalMock.pointer = [720, 700];
 run(1);
 assert(ov.throwSnowball() === true, 'start base'); run(30 * 4);
 assert(ov.throwSnowball() === true, 'add torso'); run(30 * 4);
 assert(sc._builtSnowmen.length === 1 && sc._builtSnowmen[0].stage === 2, 'snowman at stage 2 before head');
 sc._heldBall = {x: sc._builtSnowmen[0].x, y: 700, r: 10, stillT: 0.12, area: new M.St.DrawingArea({width: 44, height: 44})};
 sc._fxLayer.add_child(sc._heldBall.area);
-M.globalMock.pointer = [sc._builtSnowmen[0].x, 700];
 run(5);
 assert(sc._heldBall === null && sc._builtSnowmen[0].stage === 3, 'head stacks immediately even when cursor is raised above ground');
+
+// Test held snowball never stays stuck on cursor when paused in mid-air away from piles
+sc._heldBall = {x: 200, y: 300, r: 10, stillT: 0.25, area: new M.St.DrawingArea({width: 44, height: 44})};
+sc._fxLayer.add_child(sc._heldBall.area);
+M.globalMock.pointer = [200, 300];
+run(4);
+assert(sc._heldBall === null, 'held snowball drops off cursor instead of getting stuck in mid-air');
+run(30 * 3);
+assert(sc._snowballs.length === 0, 'dropped snowball falls and lands cleanly');
 
 // Test hiding house, tree, and starter snowman when an app window is open
 const appWin = M.makeWindow(99, 100, 100, 600, 400);

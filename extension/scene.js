@@ -17,7 +17,9 @@ const BUILT_SNOWMAN_CAP = 8;
 const SNOWMAN_MERGE_RADIUS = 52;
 const ROLL_CHARGE_MIN = 18;
 const PLACE_STILL_S = 0.14;
+const DROP_STILL_S = 0.28;
 const PLACE_PAUSE_SPEED = 38;
+const FLICK_THROW_SPEED = 420;
 
 const HOUSE_W = 104;
 const HOUSE_H = 92;
@@ -376,7 +378,7 @@ export class WinterScene {
         const targetX = hasPtr ? Math.max(m.x + 36, Math.min(m.x + m.width - 36, ptr.x)) : m.x + m.width * (0.25 + r() * 0.5);
         const sx = hasPtr ? targetX : m.x + m.width * (r() < 0.5 ? 0.2 : 0.8);
         const sy = hasPtr ? Math.min(ptr.y, m.y + m.height - 60) : m.y + m.height * 0.55;
-        const vx = hasPtr ? (r() - 0.5) * 35 : (targetX - sx) * 0.9;
+        const vx = hasPtr ? (r() - 0.5) * 8 : (targetX - sx) * 0.9;
         const vy = -(180 + r() * 140);
         const radius = 11 + Math.round(r() * 4);
         const area = new St.DrawingArea({reactive: false, width: 44, height: 44});
@@ -470,7 +472,7 @@ export class WinterScene {
                 if (Math.abs(b.r - prevR) > 0.25) b.area.queue_repaint();
             }
 
-            if (sp > 580 && b.r >= 6) {
+            if (sp > FLICK_THROW_SPEED && b.r >= 6) {
                 this._snowballs.push({
                     x: b.x, y: b.y, vx: ptr.vx * 0.55, vy: ptr.vy * 0.55, r: b.r, life: 0, area: b.area,
                 });
@@ -489,6 +491,12 @@ export class WinterScene {
                 if (b.stillT >= PLACE_STILL_S && placePile) {
                     this._placeOnSnowman(nearSnowman ? nearSnowman.x : ptr.x, placePile, b.r);
                     b.area?.destroy();
+                    this._heldBall = null;
+                } else if (b.stillT >= DROP_STILL_S) {
+                    // Never stay stuck on the cursor when paused away from a pile: drop naturally under gravity
+                    this._snowballs.push({
+                        x: b.x, y: b.y, vx: 0, vy: 20, r: b.r, life: 0, area: b.area,
+                    });
                     this._heldBall = null;
                 } else {
                     b.area.set_position(Math.round(b.x - 22), Math.round(b.y - 22));
