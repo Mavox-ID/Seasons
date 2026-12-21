@@ -15,11 +15,11 @@ const SNOWBALL_GRAVITY = 680;
 const SMOKE_COUNT = 4;
 const BUILT_SNOWMAN_CAP = 8;
 const SNOWMAN_MERGE_RADIUS = 52;
-const ROLL_CHARGE_MIN = 18;
-const PLACE_STILL_S = 0.14;
-const DROP_STILL_S = 0.28;
-const PLACE_PAUSE_SPEED = 38;
-const FLICK_THROW_SPEED = 420;
+const ROLL_CHARGE_MIN = 20;
+const PLACE_STILL_S = 0.45;
+const DROP_STILL_S = 1.8;
+const PLACE_PAUSE_SPEED = 22;
+const FLICK_THROW_SPEED = 650;
 
 const HOUSE_W = 104;
 const HOUSE_H = 92;
@@ -439,7 +439,7 @@ export class WinterScene {
                 this._rollCharge += sp * dt;
                 if (this._rollCharge >= ROLL_CHARGE_MIN) {
                     const area = new St.DrawingArea({reactive: false, width: 44, height: 44});
-                    const ball = {x: ptr.x, y: ptr.y, r: 6.5, stillT: 0, area};
+                    const ball = {x: ptr.x, y: ptr.y, r: 6.5, stillT: 0, age: 0, area};
                     area.connect('repaint', a => this._paintSnowball(a, ball.r));
                     this._fxLayer.add_child(area);
                     area.set_position(Math.round(ptr.x - 22), Math.round(ptr.y - 22));
@@ -466,13 +466,14 @@ export class WinterScene {
             const b = this._heldBall;
             b.x = ptr.x;
             b.y = ptr.y;
+            b.age = (b.age ?? 0) + dt;
             if (scooped > 0 && sp > 20 && sp < 520) {
                 const prevR = b.r;
                 b.r = Math.min(18, b.r + scooped * 0.25 + sp * dt * 0.008);
                 if (Math.abs(b.r - prevR) > 0.25) b.area.queue_repaint();
             }
 
-            if (sp > FLICK_THROW_SPEED && b.r >= 6) {
+            if (sp > FLICK_THROW_SPEED && b.r >= 6.5 && b.age >= 0.18) {
                 this._snowballs.push({
                     x: b.x, y: b.y, vx: ptr.vx * 0.55, vy: ptr.vy * 0.55, r: b.r, life: 0, area: b.area,
                 });
@@ -481,7 +482,7 @@ export class WinterScene {
                     const old = this._snowballs.shift();
                     old?.area?.destroy();
                 }
-            } else if (sp < PLACE_PAUSE_SPEED) {
+            } else if (sp < PLACE_PAUSE_SPEED && b.age >= 0.25) {
                 b.stillT += dt;
                 const nearSnowman = this._builtSnowmen.find(
                     bm => bm.stage < 3 && Math.abs(ptr.x - bm.x) <= SNOWMAN_MERGE_RADIUS &&
@@ -493,7 +494,7 @@ export class WinterScene {
                     b.area?.destroy();
                     this._heldBall = null;
                 } else if (b.stillT >= DROP_STILL_S) {
-                    // Never stay stuck on the cursor when paused away from a pile: drop naturally under gravity
+                    // Only drop under gravity if left completely idle in mid-air for ~1.8s
                     this._snowballs.push({
                         x: b.x, y: b.y, vx: 0, vy: 20, r: b.r, life: 0, area: b.area,
                     });
