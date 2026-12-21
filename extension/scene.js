@@ -7,9 +7,10 @@ import {COL_W} from './sim.js';
 const LIGHT_INTERVAL_S = 0.65;
 const SMOKE_INTERVAL_S = 0.08;
 const TRUCK_SPEED = 115;
-const TRUCK_COOLDOWN_S = 20;
-const TRUCK_HIGH_AVG_RATIO = 0.25;
-const TRUCK_HIGH_MAX_RATIO = 0.45;
+const TRUCK_COOLDOWN_S = 4;
+const TRUCK_HIGH_AVG_RATIO = 0.08;
+const TRUCK_HIGH_MAX_RATIO = 0.16;
+const TRUCK_PATROL_S = 25;
 const SNOWBALL_CAP = 8;
 const SNOWBALL_GRAVITY = 680;
 const SMOKE_COUNT = 4;
@@ -134,6 +135,7 @@ export class WinterScene {
         this._truckPhase = 0;
         this._truckCooldown = 0;
         this._truckCheckT = 0;
+        this._truckIdleT = 0;
         this._truckMon = null;
         this._heldBall = null;
         this._rollCharge = 0;
@@ -358,6 +360,7 @@ export class WinterScene {
         this._truckPhase = 0;
         this._truckActive = true;
         this._truckCooldown = 0;
+        this._truckIdleT = 0;
         this._truck.set_scale(dir, 1);
         this._truck.set_position(Math.round(this._truckX), Math.round(this._truckY));
         this._truck.show();
@@ -559,13 +562,14 @@ export class WinterScene {
         }
 
         if (c.winterTruckAuto && !this._truckActive) {
+            this._truckIdleT += dt;
             if (this._truckCooldown > 0) {
                 this._truckCooldown = Math.max(0, this._truckCooldown - dt);
             } else {
                 this._truckCheckT += dt;
-                if (this._truckCheckT >= 0.75) {
+                if (this._truckCheckT >= 0.5) {
                     this._truckCheckT = 0;
-                    if (this._groundSnowIsHigh())
+                    if (this._groundSnowIsHigh() || this._truckIdleT >= TRUCK_PATROL_S)
                         this.launchTruck();
                 }
             }
@@ -644,7 +648,7 @@ export class WinterScene {
             const h = gnd.cols[i];
             if (h <= 0.15) continue;
             cleared += h * COL_W;
-            gnd.cols[i] = Math.min(h, 0.35);
+            gnd.cols[i] = 0;
         }
         if (cleared <= 0) return;
         let mx = 0;
