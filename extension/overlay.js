@@ -141,6 +141,7 @@ export class Overlay {
 
     clear() {
         this._sim.clear();
+        this._scene?.clear();
         this._wake();
     }
 
@@ -207,6 +208,7 @@ export class Overlay {
         const wasIntensity = this._cfg.intensity;
         if (key === 'clear-counter') {
             this._sim.clear();
+            this._scene?.clear();
         } else if (key === 'truck-counter') {
             this._scene.launchTruck();
         } else if (key === 'snowball-counter') {

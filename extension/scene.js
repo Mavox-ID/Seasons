@@ -6,11 +6,14 @@ import {COL_W} from './sim.js';
 
 const LIGHT_INTERVAL_S = 0.36;
 const TRUCK_SPEED = 115;
-const TRUCK_AUTO_INTERVAL_S = 110;
-const TRUCK_AUTO_MIN_SNOW = 5;
+const TRUCK_COOLDOWN_S = 12;
+const TRUCK_HIGH_AVG_RATIO = 0.55;
+const TRUCK_HIGH_MAX_RATIO = 0.85;
 const SNOWBALL_CAP = 12;
 const SNOWBALL_GRAVITY = 780;
 const SMOKE_COUNT = 5;
+const BUILT_SNOWMAN_CAP = 6;
+const SNOWMAN_MERGE_RADIUS = 44;
 
 const LIGHT_PALETTE = [
     [1.0, 0.84, 0.28], // warm gold
@@ -146,9 +149,11 @@ export class WinterScene {
         this._truckNextDir = 1;
         this._truckY = 0;
         this._truckPhase = 0;
-        this._truckAutoT = 0;
+        this._truckCooldown = 0;
+        this._truckCheckT = 0;
         this._truckMon = null;
         this._snowballs = [];
+        this._builtSnowmen = [];
         this._lightAt = -1;
         this._lightPhase = 0;
         this._enabled = false;
@@ -219,6 +224,8 @@ export class WinterScene {
     destroy() {
         for (const sb of this._snowballs) sb.actor?.destroy();
         this._snowballs = [];
+        for (const bm of this._builtSnowmen) bm.actor?.destroy();
+        this._builtSnowmen = [];
         this._root?.destroy();
         this._root = null;
         this._propLayer = null;
@@ -235,6 +242,12 @@ export class WinterScene {
         this._truckActive = false;
     }
 
+    clear() {
+        this._clearSnowballs();
+        for (const bm of this._builtSnowmen) bm.actor?.destroy();
+        this._builtSnowmen = [];
+    }
+
     get busy() {
         if (!this._enabled) return false;
         return this._truckActive || this._snowballs.length > 0;
@@ -248,7 +261,10 @@ export class WinterScene {
             if (!active) {
                 this._stopTruck();
                 this._clearSnowballs();
+                for (const bm of this._builtSnowmen) bm.actor?.hide();
                 for (const p of this._smoke) p.hide();
+            } else {
+                for (const bm of this._builtSnowmen) bm.actor?.show();
             }
         }
         if (!this._root) return;
@@ -303,8 +319,24 @@ export class WinterScene {
 
     _stopTruck() {
         this._truckActive = false;
+        this._truckCooldown = TRUCK_COOLDOWN_S;
         this._truck?.hide();
         this._truckBeacon?.hide();
+    }
+
+    _groundSnowIsHigh() {
+        const gnd = this._sim.piles.get('ground:0');
+        if (!gnd || gnd.n === 0) return false;
+        const cap = Math.max(4, gnd.cap);
+        let sum = 0;
+        let maxH = gnd.maxH;
+        for (let i = 0; i < gnd.n; i++) {
+            const h = gnd.cols[i];
+            sum += h;
+            if (h > maxH) maxH = h;
+        }
+        const avgH = sum / gnd.n;
+        return avgH >= cap * TRUCK_HIGH_AVG_RATIO || maxH >= cap * TRUCK_HIGH_MAX_RATIO;
     }
 
     launchTruck(fromRight = null) {
@@ -320,7 +352,7 @@ export class WinterScene {
         this._truckY = m.y + m.height - TRUCK_H + 4;
         this._truckPhase = 0;
         this._truckActive = true;
-        this._truckAutoT = 0;
+        this._truckCooldown = 0;
         this._truck.set_scale(dir, 1);
         this._truck.set_position(Math.round(this._truckX), Math.round(this._truckY));
         this._truck.show();
@@ -338,20 +370,49 @@ export class WinterScene {
         const m = this._mon ?? {x: 0, y: 0, width: this._sim.W, height: this._sim.H};
         const r = this._sim.rand;
         const hasPtr = ptr && Number.isFinite(ptr.x) && Number.isFinite(ptr.y);
-        const sx = hasPtr ? ptr.x : m.x + m.width * (r() < 0.5 ? 0.15 : 0.85);
+        const targetX = hasPtr ? Math.max(m.x + 36, Math.min(m.x + m.width - 36, ptr.x)) : m.x + m.width * (0.25 + r() * 0.5);
+        // Drop/toss the snowball right toward the cursor X (or active snowman spot) so 3 snowballs build a snowman
+        const sx = hasPtr ? targetX : m.x + m.width * (r() < 0.5 ? 0.2 : 0.8);
         const sy = hasPtr ? Math.min(ptr.y, m.y + m.height - 60) : m.y + m.height * 0.55;
-        const dir = sx < m.x + m.width * 0.5 ? 1 : -1;
-        const vx = dir * (280 + r() * 240);
-        const vy = -(220 + r() * 190);
-        const sz = 10 + Math.round(r() * 4);
+        const vx = hasPtr ? (r() - 0.5) * 40 : (targetX - sx) * 0.9;
+        const vy = -(180 + r() * 140);
+        const sz = 14 + Math.round(r() * 4);
         const actor = new St.Widget({
             reactive: false, width: sz, height: sz,
-            style: `background-color: rgba(248, 251, 255, 0.96); border-radius: ${sz}px;`,
+            style: `background-color: rgba(248, 251, 255, 0.98); border-radius: ${sz}px;`,
         });
         actor.set_translation(sx - sz / 2, sy - sz / 2, 0);
         this._fxLayer.add_child(actor);
         this._snowballs.push({actor, x: sx, y: sy, vx, vy, sz, life: 0});
         return true;
+    }
+
+    _stackSnowballAt(x) {
+        const m = this._mon ?? {x: 0, y: 0, width: this._sim.W, height: this._sim.H};
+        const bottom = m.y + m.height;
+        const clampedX = Math.max(m.x + SNOWMAN_W / 2, Math.min(m.x + m.width - SNOWMAN_W / 2, x));
+
+        // Find an existing unfinished snowman nearby to stack the next snowball on top
+        let target = this._builtSnowmen.find(bm => bm.stage < 3 && Math.abs(bm.x - clampedX) <= SNOWMAN_MERGE_RADIUS);
+        if (target) {
+            target.stage++;
+            target.actor.queue_repaint();
+            return target;
+        }
+
+        // Otherwise start a new snowman base ball (cap total built snowmen)
+        if (this._builtSnowmen.length >= BUILT_SNOWMAN_CAP) {
+            const oldest = this._builtSnowmen.shift();
+            oldest?.actor?.destroy();
+        }
+        const actor = new St.DrawingArea({reactive: false, width: SNOWMAN_W, height: SNOWMAN_H});
+        const bm = {actor, x: clampedX, y: bottom - SNOWMAN_H + 2, stage: 1};
+        actor.connect('repaint', a => this._paintSnowman(a, bm.stage));
+        actor.set_position(Math.round(bm.x - SNOWMAN_W / 2), Math.round(bm.y));
+        this._propLayer.add_child(actor);
+        actor.queue_repaint();
+        this._builtSnowmen.push(bm);
+        return bm;
     }
 
     step(dt, now, ptr) {
@@ -379,15 +440,17 @@ export class WinterScene {
         if (c.winterScene && c.winterHouse && this._housePos)
             this._stepSmoke(dt);
 
-        // Periodic automatic snow cleaner truck when snow piles up
+        // Automatically send the snow cleaner truck whenever ground snow is high
         if (c.winterTruckAuto && !this._truckActive) {
-            this._truckAutoT += dt;
-            if (this._truckAutoT >= TRUCK_AUTO_INTERVAL_S) {
-                const gnd = this._sim.piles.get('ground:0');
-                if (gnd && gnd.maxH >= TRUCK_AUTO_MIN_SNOW)
-                    this.launchTruck();
-                else
-                    this._truckAutoT = TRUCK_AUTO_INTERVAL_S * 0.5;
+            if (this._truckCooldown > 0) {
+                this._truckCooldown = Math.max(0, this._truckCooldown - dt);
+            } else {
+                this._truckCheckT += dt;
+                if (this._truckCheckT >= 0.75) {
+                    this._truckCheckT = 0;
+                    if (this._groundSnowIsHigh())
+                        this.launchTruck();
+                }
             }
         }
 
@@ -498,19 +561,22 @@ export class WinterScene {
             if (sim.pileList.length > 0) {
                 const hit = sim._land(sb.x, y0, sb.y);
                 if (hit) {
-                    sim._burst(sb.x, sb.y, sb.sz * 2.4);
+                    sim._burst(sb.x, sb.y, sb.sz * 2.0);
                     if (sim.cfg.accumulate)
-                        sim._deposit(hit, sb.x, sb.sz * 3.0);
+                        sim._deposit(hit, sb.x, sb.sz * 2.4);
+                    if (hit.kind === 'ground')
+                        this._stackSnowballAt(sb.x);
                     burst = true;
                 }
             }
             if (!burst && (sb.y > H + 16 || sb.x < -32 || sb.x > W + 32 || sb.life > 5)) {
-                if (sb.y >= H - 8 && sim.cfg.accumulate) {
+                if (sb.y >= H - 12) {
                     const gnd = sim.piles.get('ground:0');
-                    if (gnd) {
-                        sim._burst(sb.x, gnd.y - 2, sb.sz * 2);
-                        sim._deposit(gnd, sb.x, sb.sz * 2.6);
+                    if (gnd && sim.cfg.accumulate) {
+                        sim._burst(sb.x, gnd.y - 2, sb.sz * 1.8);
+                        sim._deposit(gnd, sb.x, sb.sz * 2.2);
                     }
+                    this._stackSnowballAt(sb.x);
                 }
                 burst = true;
             }
@@ -687,21 +753,27 @@ export class WinterScene {
         }
     }
 
-    _paintSnowman(area) {
+    _paintSnowman(area, stage = 3) {
         const cr = area.get_context();
         try {
             clearCanvas(cr);
-            // Twig arms
+            // Stage 1+: base snowball
+            drawCircle(cr, 37, 79, 20, [0.76, 0.84, 0.94, 0.95]);
+            drawCircle(cr, 36, 78, 18.5, [0.97, 0.985, 1.0, 1]);
+
+            if (stage < 2) return;
+            // Stage 2+: twig arms + torso snowball + lower buttons
             strokeLine(cr, 22, 54, 6, 40, 2.5, [0.38, 0.24, 0.14, 1]);
             strokeLine(cr, 11, 45, 7, 36, 1.6, [0.38, 0.24, 0.14, 1]);
             strokeLine(cr, 52, 54, 68, 40, 2.5, [0.38, 0.24, 0.14, 1]);
             strokeLine(cr, 63, 45, 67, 36, 1.6, [0.38, 0.24, 0.14, 1]);
-
-            // Body spheres with soft icy shadow outline
-            drawCircle(cr, 37, 79, 20, [0.76, 0.84, 0.94, 0.95]);
-            drawCircle(cr, 36, 78, 18.5, [0.97, 0.985, 1.0, 1]);
             drawCircle(cr, 37, 54, 14, [0.76, 0.84, 0.94, 0.95]);
             drawCircle(cr, 36, 53, 12.8, [0.97, 0.985, 1.0, 1]);
+            for (const by of [53, 62, 72])
+                drawCircle(cr, 36, by, 2.0, [0.14, 0.15, 0.18, 1]);
+
+            if (stage < 3) return;
+            // Stage 3: head, scarf, top hat, carrot nose, eyes & smile
             drawCircle(cr, 37, 34, 10.5, [0.76, 0.84, 0.94, 0.95]);
             drawCircle(cr, 36, 33, 9.5, [0.97, 0.985, 1.0, 1]);
 
@@ -722,10 +794,6 @@ export class WinterScene {
             drawPoly(cr, [[36, 33], [36, 36.5], [48, 35]], [0.96, 0.46, 0.10, 1]);
             for (const [mx, my] of [[31, 38], [34, 40], [38, 40], [41, 38]])
                 drawCircle(cr, mx, my, 1.1, [0.12, 0.13, 0.16, 1]);
-
-            // Coal buttons
-            for (const by of [53, 62, 72])
-                drawCircle(cr, 36, by, 2.0, [0.14, 0.15, 0.18, 1]);
         } finally {
             cr.$dispose();
         }

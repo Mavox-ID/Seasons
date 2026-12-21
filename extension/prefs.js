@@ -96,7 +96,7 @@ export default class SeasonsPrefs extends ExtensionPreferences {
         gWinter.add(switchRow(settings, 'winter-tree', 'Christmas tree', 'Decorated pine tree with star topper'));
         gWinter.add(switchRow(settings, 'winter-snowman', 'Snowman', 'Classic snowman with top hat, scarf, and carrot nose'));
         gWinter.add(switchRow(settings, 'winter-lights', 'Twinkling lights', 'Gentle animated lights on the house and tree'));
-        gWinter.add(switchRow(settings, 'winter-truck-auto', 'Auto snow cleaner truck', 'Drives across and plows ground snow when it builds up'));
+        gWinter.add(switchRow(settings, 'winter-truck-auto', 'Auto snow cleaner truck', 'Automatically drives across and clears whenever ground snow gets high'));
         piles.add(gWinter);
 
         const sys = new Adw.PreferencesPage({title: 'System', icon_name: 'preferences-system-symbolic'});
@@ -114,7 +114,7 @@ export default class SeasonsPrefs extends ExtensionPreferences {
         });
         g5.add(shortcutRow(settings, 'toggle-shortcut', 'Toggle effects on/off'));
         g5.add(shortcutRow(settings, 'clear-shortcut', 'Sweep everything away'));
-        g5.add(shortcutRow(settings, 'snowball-shortcut', 'Throw snowball'));
+        g5.add(shortcutRow(settings, 'snowball-shortcut', 'Throw snowball (3 build a snowman)'));
         g5.add(shortcutRow(settings, 'truck-shortcut', 'Send snow cleaner truck'));
         sys.add(g5);
 

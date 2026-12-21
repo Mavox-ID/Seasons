@@ -50,13 +50,34 @@ assert(sc._truckActive === false && sc._truck.visible === false, 'truck hides af
 assert(afterTruck < beforeTruck * 0.25, `truck plowed ground snow: ${beforeTruck.toFixed(0)} → ${afterTruck.toFixed(0)}`);
 console.log(`truck plowed ground: ${beforeTruck.toFixed(0)} → ${afterTruck.toFixed(0)}`);
 
-// Test snowball throw, arc, burst, and deposit
+// Test snowball throw, arc, burst, deposit, and 3-snowball snowman building
+M.globalMock.pointer = [520, 420];
+run(1);
 const beforeBall = sumGround();
-assert(ov.throwSnowball() === true, 'snowball launched');
-assert(sc._snowballs.length === 1 && sc.busy === true, 'snowball tracked while flying');
-run(30 * 4);
-assert(sc._snowballs.length === 0, 'snowball burst after landing');
-console.log(`snowball burst & deposited: ${beforeBall.toFixed(0)} → ${sumGround().toFixed(0)}`);
+for (let step = 1; step <= 3; step++) {
+    assert(ov.throwSnowball() === true, `snowball #${step} launched`);
+    assert(sc._snowballs.length === 1 && sc.busy === true, `snowball #${step} tracked while flying`);
+    run(30 * 4);
+    assert(sc._snowballs.length === 0, `snowball #${step} burst after landing`);
+    assert(sc._builtSnowmen.length === 1 && sc._builtSnowmen[0].stage === step, `snowball #${step} built snowman stage ${step}`);
+}
+console.log(`snowball built full snowman (stage=${sc._builtSnowmen[0].stage}), ground ${beforeBall.toFixed(0)} → ${sumGround().toFixed(0)}`);
+
+// Test auto snow cleaner truck triggers immediately when ground snow is high
+settings.set('winter-truck-auto', true);
+sc._truckCooldown = 0;
+sc._truckCheckT = 0;
+gnd.cols.fill(22);
+gnd.maxH = 22;
+run(30 * 2);
+assert(sc._truckActive === true, 'auto truck launches automatically when ground snow is high');
+run(30 * 16);
+assert(sc._truckActive === false && sumGround() < 22 * gnd.n * 0.25, 'auto truck finished plowing high snow');
+settings.set('winter-truck-auto', false);
+
+// Test clearing removes built snowmen
+ov.clear();
+assert(sc._builtSnowmen.length === 0, 'clear removes built snowmen');
 
 // Test season switching hides winter props
 settings.set('season', 'summer'); run(3);
