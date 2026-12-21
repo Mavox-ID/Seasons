@@ -9,11 +9,11 @@ import {WinterScene} from './scene.js';
 
 const PAD = 4;
 const SINK = 3;
-const PAINT_S = 0.22;
-const PAINT_SWEEP_S = 0.06;
+const PAINT_S = 0.30;
+const PAINT_SWEEP_S = 0.07;
 const DOCK_MEMORY_S = 90;
 const FALLBACK_MS = 120;
-const SURFACE_S = 0.12;
+const SURFACE_S = 0.18;
 const RAY_Q = 4;
 const RAY_SLICES = 10;
 const LEAF_COLORS = [[201, 64, 27], [232, 122, 28], [240, 184, 40], [150, 82, 28], [176, 52, 38], [214, 150, 40]];
@@ -52,6 +52,8 @@ export class Overlay {
         this._flakeVis = new Uint8Array(1400);
         this._fw = new Float32Array(1400);
         this._fh = new Float32Array(1400);
+        this._ftx = new Int16Array(1400).fill(-32768);
+        this._fty = new Int16Array(1400).fill(-32768);
         this._fangPrev = new Float32Array(1400);
         this._rays = null;
         this._rayDirty = true;
@@ -63,6 +65,7 @@ export class Overlay {
         this._partActors = [];
         this._partVis = new Uint8Array(900);
         this._partGen = new Uint32Array(900);
+        this._partOp = new Int16Array(900).fill(-1);
         this._pileAreas = new Map();
         this._hv = new Float32Array(2048);
         this._dockMem = new Map();
@@ -614,6 +617,8 @@ export class Overlay {
         for (const a of this._flakeActors) a?.destroy();
         this._flakeActors = [];
         this._flakeVis.fill(0);
+        this._ftx.fill(-32768);
+        this._fty.fill(-32768);
         this._fangPrev.fill(0);
         this._flakeGen = this._sim.flakeGen;
     }
@@ -661,7 +666,13 @@ export class Overlay {
             if (sim.fAlive[i]) {
                 if (!a) a = this._flakeActors[i] = this._makeFlake(i);
                 if (!vis[i]) { a.show(); vis[i] = 1; }
-                a.set_translation(sim.fx[i] - this._fw[i] / 2, sim.fy[i] - this._fh[i] / 2, 0);
+                const tx = Math.round(sim.fx[i] - this._fw[i] / 2);
+                const ty = Math.round(sim.fy[i] - this._fh[i] / 2);
+                if (this._ftx[i] !== tx || this._fty[i] !== ty) {
+                    a.set_translation(tx, ty, 0);
+                    this._ftx[i] = tx;
+                    this._fty[i] = ty;
+                }
                 const kind = sim.fkind[i];
                 if (kind === K_LEAF || kind === K_DROP || kind === K_PETAL) {
                     const ang = sim.fang[i];
@@ -725,9 +736,13 @@ export class Overlay {
                     const k = 0.3 + 1.3 * Math.min(1, life);
                     a.set_scale(k, k);
                 }
-                a.opacity = Math.round(fade * 255);
+                const op = Math.round(fade * 255);
+                if (this._partOp[i] !== op) {
+                    a.opacity = op;
+                    this._partOp[i] = op;
+                }
                 const hw = kind === 3 ? 8 : s / 2, hh = kind === 3 ? 3 : s / 2;
-                a.set_translation(sim.px[i] - hw, sim.py[i] - hh, 0);
+                a.set_translation(Math.round(sim.px[i] - hw), Math.round(sim.py[i] - hh), 0);
             } else if (vis[i]) {
                 a.hide();
                 vis[i] = 0;

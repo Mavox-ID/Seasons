@@ -4,7 +4,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {COL_W} from './sim.js';
 
-const LIGHT_INTERVAL_S = 0.45;
+const LIGHT_INTERVAL_S = 0.65;
+const SMOKE_INTERVAL_S = 0.08;
 const TRUCK_SPEED = 115;
 const TRUCK_COOLDOWN_S = 12;
 const TRUCK_HIGH_AVG_RATIO = 0.55;
@@ -135,6 +136,7 @@ export class WinterScene {
         this._builtSnowmen = [];
         this._lightAt = -1;
         this._lightPhase = 0;
+        this._smokeDt = 0;
         this._enabled = false;
         this._cfg = {};
         this._mon = null;
@@ -295,8 +297,8 @@ export class WinterScene {
         this._house.set_position(hx, hy);
         this._houseLights.set_position(hx, hy);
 
-        // Starter snowman on the bottom-left
-        const sx = mon.x + Math.round(Math.min(48, Math.max(16, mon.width * 0.04)));
+        // Starter snowman right next to the house side
+        const sx = Math.max(mon.x + 12, hx - SNOWMAN_W - 6);
         const sy = bottom - SNOWMAN_H + 2;
         this._snowman.set_position(sx, sy);
 
@@ -412,6 +414,7 @@ export class WinterScene {
     _updateSnowPlay(dt, ptr) {
         if (!this._cfg.cursor || !ptr) return;
         const sp = Math.hypot(ptr.vx, ptr.vy);
+        if (!this._heldBall && sp <= 25 && this._rollCharge === 0) return;
         const {scooped, surfacePile} = this._sim.scoopSnowAt(ptr.x, ptr.y, 18);
 
         if (!this._heldBall) {
@@ -518,8 +521,13 @@ export class WinterScene {
             if (this._treeLights.visible) this._treeLights.queue_repaint();
         }
 
-        if (c.winterScene && c.winterHouse && this._housePos)
-            this._stepSmoke(dt);
+        if (c.winterScene && c.winterHouse && this._housePos) {
+            this._smokeDt += dt;
+            if (this._smokeDt >= SMOKE_INTERVAL_S) {
+                this._stepSmoke(this._smokeDt);
+                this._smokeDt = 0;
+            }
+        }
 
         if (c.winterTruckAuto && !this._truckActive) {
             if (this._truckCooldown > 0) {
