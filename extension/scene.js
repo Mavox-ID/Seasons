@@ -14,7 +14,10 @@ const SNOWBALL_CAP = 8;
 const SNOWBALL_GRAVITY = 680;
 const SMOKE_COUNT = 4;
 const BUILT_SNOWMAN_CAP = 8;
-const SNOWMAN_MERGE_RADIUS = 38;
+const SNOWMAN_MERGE_RADIUS = 52;
+const ROLL_CHARGE_MIN = 18;
+const PLACE_STILL_S = 0.14;
+const PLACE_PAUSE_SPEED = 38;
 
 const HOUSE_W = 104;
 const HOUSE_H = 92;
@@ -138,6 +141,7 @@ export class WinterScene {
         this._lightPhase = 0;
         this._smokeDt = 0;
         this._enabled = false;
+        this._desktopClear = true;
         this._cfg = {};
         this._mon = null;
         this._housePos = null;
@@ -239,6 +243,35 @@ export class WinterScene {
         return this._truckActive || this._snowballs.length > 0 || !!this._heldBall;
     }
 
+    setDesktopClear(clear) {
+        if (this._desktopClear === !!clear) return;
+        this._desktopClear = !!clear;
+        this._syncPropVisibility();
+    }
+
+    _syncPropVisibility() {
+        if (!this._root) return;
+        const c = this._cfg;
+        const showScene = this._enabled && !!c.winterScene && this._desktopClear;
+        this._root.visible = this._enabled;
+        this._house.visible = showScene && !!c.winterHouse;
+        this._houseLights.visible = showScene && !!c.winterHouse && !!c.winterLights;
+        this._tree.visible = showScene && !!c.winterTree;
+        this._treeLights.visible = showScene && !!c.winterTree && !!c.winterLights;
+        this._snowman.visible = showScene && !!c.winterSnowman;
+        if (!this._house.visible) {
+            for (const p of this._smoke) p.hide();
+        }
+        if (this._staticDirty && showScene) {
+            this._house.queue_repaint();
+            this._tree.queue_repaint();
+            this._snowman.queue_repaint();
+            this._houseLights.queue_repaint();
+            this._treeLights.queue_repaint();
+            this._staticDirty = false;
+        }
+    }
+
     configure(cfg) {
         this._cfg = cfg;
         const active = !!(cfg.enabled && cfg.season === 'winter');
@@ -257,25 +290,7 @@ export class WinterScene {
                 for (const bm of this._builtSnowmen) bm.area?.show();
             }
         }
-        if (!this._root) return;
-        const showScene = active && !!cfg.winterScene;
-        this._root.visible = active;
-        this._house.visible = showScene && !!cfg.winterHouse;
-        this._houseLights.visible = showScene && !!cfg.winterHouse && !!cfg.winterLights;
-        this._tree.visible = showScene && !!cfg.winterTree;
-        this._treeLights.visible = showScene && !!cfg.winterTree && !!cfg.winterLights;
-        this._snowman.visible = showScene && !!cfg.winterSnowman;
-        if (!this._house.visible) {
-            for (const p of this._smoke) p.hide();
-        }
-        if (this._staticDirty && showScene) {
-            this._house.queue_repaint();
-            this._tree.queue_repaint();
-            this._snowman.queue_repaint();
-            this._houseLights.queue_repaint();
-            this._treeLights.queue_repaint();
-            this._staticDirty = false;
-        }
+        this._syncPropVisibility();
     }
 
     resize() {
@@ -418,9 +433,9 @@ export class WinterScene {
         const {scooped, surfacePile} = this._sim.scoopSnowAt(ptr.x, ptr.y, 18);
 
         if (!this._heldBall) {
-            if (scooped > 0 && sp > 25 && sp < 520) {
+            if (scooped > 0 && sp > 20 && sp < 520) {
                 this._rollCharge += sp * dt;
-                if (this._rollCharge >= 28) {
+                if (this._rollCharge >= ROLL_CHARGE_MIN) {
                     const area = new St.DrawingArea({reactive: false, width: 44, height: 44});
                     const ball = {x: ptr.x, y: ptr.y, r: 6.5, stillT: 0, area};
                     area.connect('repaint', a => this._paintSnowball(a, ball.r));
@@ -464,10 +479,15 @@ export class WinterScene {
                     const old = this._snowballs.shift();
                     old?.area?.destroy();
                 }
-            } else if (sp < 25) {
+            } else if (sp < PLACE_PAUSE_SPEED) {
                 b.stillT += dt;
-                if (b.stillT >= 0.35 && surfacePile) {
-                    this._placeOnSnowman(ptr.x, surfacePile, b.r);
+                const nearSnowman = this._builtSnowmen.find(
+                    bm => bm.stage < 3 && Math.abs(ptr.x - bm.x) <= SNOWMAN_MERGE_RADIUS &&
+                        ptr.y >= bm.y - 110 && ptr.y <= bm.y + 20
+                );
+                const placePile = surfacePile ?? (nearSnowman ? this._sim.piles.get(nearSnowman.pileKey) : null);
+                if (b.stillT >= PLACE_STILL_S && placePile) {
+                    this._placeOnSnowman(nearSnowman ? nearSnowman.x : ptr.x, placePile, b.r);
                     b.area?.destroy();
                     this._heldBall = null;
                 } else {
@@ -514,14 +534,14 @@ export class WinterScene {
             this._staticDirty = false;
         }
 
-        if (c.winterScene && c.winterLights && (this._lightAt < 0 || now - this._lightAt >= LIGHT_INTERVAL_S)) {
+        if (this._desktopClear && c.winterScene && c.winterLights && (this._lightAt < 0 || now - this._lightAt >= LIGHT_INTERVAL_S)) {
             this._lightAt = now;
             this._lightPhase = (this._lightPhase + 1) % 6;
             if (this._houseLights.visible) this._houseLights.queue_repaint();
             if (this._treeLights.visible) this._treeLights.queue_repaint();
         }
 
-        if (c.winterScene && c.winterHouse && this._housePos) {
+        if (this._desktopClear && c.winterScene && c.winterHouse && this._housePos) {
             this._smokeDt += dt;
             if (this._smokeDt >= SMOKE_INTERVAL_S) {
                 this._stepSmoke(this._smokeDt);

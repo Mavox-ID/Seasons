@@ -5,7 +5,7 @@ const FLAKE_CAP = 1400;
 const PART_CAP = 900;
 const SHED_SPEED = 700;
 const AREA_1080P = 1920 * 1080;
-const LEVEL_BASE = { off: 0, light: 60, steady: 140, heavy: 320, variable: 140 };
+const LEVEL_BASE = { off: 0, light: 60, steady: 120, heavy: 240, variable: 120 };
 
 export const SEASONS = ['winter', 'autumn', 'spring', 'summer'];
 export const K_SNOW = 0, K_LEAF = 1, K_DROP = 2, K_PETAL = 3, K_MOTE = 4;

@@ -9,11 +9,11 @@ import {WinterScene} from './scene.js';
 
 const PAD = 4;
 const SINK = 3;
-const PAINT_S = 0.30;
+const PAINT_S = 0.45;
 const PAINT_SWEEP_S = 0.07;
 const DOCK_MEMORY_S = 90;
 const FALLBACK_MS = 120;
-const SURFACE_S = 0.18;
+const SURFACE_S = 0.35;
 const RAY_Q = 4;
 const RAY_SLICES = 10;
 const LEAF_COLORS = [[201, 64, 27], [232, 122, 28], [240, 184, 40], [150, 82, 28], [176, 52, 38], [214, 150, 40]];
@@ -89,9 +89,15 @@ export class Overlay {
 
         this._sigs.push([this._settings, this._settings.connect('changed', (_s, key) => this._onSetting(key))]);
         this._sigs.push([Main.layoutManager, Main.layoutManager.connect('monitors-changed', () => this._resize())]);
-        this._sigs.push([global.display, global.display.connect('restacked', () => this._keepBehindWindows())]);
+        this._sigs.push([global.display, global.display.connect('restacked', () => {
+            this._surfAt = 0;
+            this._keepBehindWindows();
+        })]);
         this._sigs.push([global.display, global.display.connect('grab-op-begin', () => { this._grabbing = true; })]);
-        this._sigs.push([global.display, global.display.connect('grab-op-end', () => { this._grabbing = false; })]);
+        this._sigs.push([global.display, global.display.connect('grab-op-end', () => {
+            this._grabbing = false;
+            this._surfAt = 0;
+        })]);
         this._sigs.push([global.stage, global.stage.connect('before-update', () => this._onBeforeUpdate())]);
         for (const name of DRAG_BEGIN)
             this._sigs.push([Main.overview, Main.overview.connect(name, () => this._setDragging(true))]);
@@ -465,27 +471,37 @@ export class Overlay {
         const ws = global.workspace_manager.get_active_workspace();
 
         const prof = this._sim.prof;
-        if (!prof.piles) {
-            this._tracked = [];
-            return [];
-        }
         const switching = this._workspaceSwitching();
         const wins = [];
         const tracked = [];
+        let hasOpenApp = false;
         for (const a of global.get_window_actors()) {
+            if (a.is_destroyed?.()) continue;
             const w = a.meta_window;
             if (!w) continue;
             const t = w.get_window_type();
             if (t !== Meta.WindowType.NORMAL && t !== Meta.WindowType.DIALOG && t !== Meta.WindowType.MODAL_DIALOG) continue;
             if (w.minimized) continue;
             if (!w.get_workspace() && !w.is_on_all_workspaces()) continue;
+            const title = w.get_title?.() ?? '';
+            const wmClass = (w.get_wm_class?.() ?? '').toLowerCase();
+            if (title.startsWith('Desktop Icons ') || title.includes('@!') || wmClass.includes('ding')) continue;
+            const onWs = w.located_on_workspace(ws);
+            if (onWs && a.visible && !w.is_override_redirect?.() && !w.is_skip_taskbar?.() && !w.skip_taskbar)
+                hasOpenApp = true;
+            if (!prof.piles) continue;
             const r = w.get_frame_rect();
             const fs = w.is_fullscreen();
             wins.push({
                 key: `w${w.get_stable_sequence()}`, x: r.x, y: r.y, w: r.width, h: r.height, win: w,
                 fs, mon: w.get_monitor(),
-                shown: a.visible && w.located_on_workspace(ws) && !fs && !switching && !this._displaced(a, w),
+                shown: a.visible && onWs && !fs && !switching && !this._displaced(a, w),
             });
+        }
+        this._scene?.setDesktopClear(!overview && !hasOpenApp);
+        if (!prof.piles) {
+            this._tracked = [];
+            return [];
         }
 
         const docks = c.dockSnow ? this._findDocks(mons, now) : [];
@@ -647,7 +663,9 @@ export class Overlay {
             style = `background-color: rgba(255,244,190,${alpha}); border-radius: ${w}px; box-shadow: 0 0 ${w * 2 + 2}px rgba(255,232,140,0.85);`;
         } else {
             w = h = flakePx(sim.fsz[i]);
-            style = `background-color: rgba(255,255,255,${alpha}); border-radius: ${w}px;`;
+            style = w >= 4
+                ? `background-color: rgba(255,255,255,${alpha}); border-radius: ${w}px;`
+                : `background-color: rgba(255,255,255,${alpha});`;
         }
         const a = new St.Widget({reactive: false, width: w, height: h, style});
         if (kind === K_LEAF || kind === K_DROP || kind === K_PETAL) a.set_pivot_point(0.5, 0.5);
@@ -847,7 +865,8 @@ export class Overlay {
         cr.newPath();
         cr.moveTo(xl, base + SINK);
         cr.lineTo(xl, base);
-        for (let k = i0; k < j0; k++) cr.lineTo(PAD + (k + 0.5) * COL_W, base - hv[k]);
+        for (let k = i0; k < j0; k += 2) cr.lineTo(PAD + (k + 0.5) * COL_W, base - hv[k]);
+        if ((j0 - i0) % 2 === 0) cr.lineTo(PAD + (j0 - 0.5) * COL_W, base - hv[j0 - 1]);
         cr.lineTo(xr, base);
         cr.lineTo(xr, base + SINK);
         cr.closePath();
@@ -857,7 +876,8 @@ export class Overlay {
         cr.newPath();
         cr.moveTo(xl, base + SINK);
         cr.lineTo(xl, base);
-        for (let k = i0; k < j0; k++) cr.lineTo(PAD + (k + 0.5) * COL_W, base - hv[k] * 0.38);
+        for (let k = i0; k < j0; k += 2) cr.lineTo(PAD + (k + 0.5) * COL_W, base - hv[k] * 0.38);
+        if ((j0 - i0) % 2 === 0) cr.lineTo(PAD + (j0 - 0.5) * COL_W, base - hv[j0 - 1] * 0.38);
         cr.lineTo(xr, base);
         cr.lineTo(xr, base + SINK);
         cr.closePath();
@@ -866,7 +886,8 @@ export class Overlay {
 
         cr.newPath();
         cr.moveTo(xl, base);
-        for (let k = i0; k < j0; k++) cr.lineTo(PAD + (k + 0.5) * COL_W, base - hv[k]);
+        for (let k = i0; k < j0; k += 2) cr.lineTo(PAD + (k + 0.5) * COL_W, base - hv[k]);
+        if ((j0 - i0) % 2 === 0) cr.lineTo(PAD + (j0 - 0.5) * COL_W, base - hv[j0 - 1]);
         cr.lineTo(xr, base);
         cr.setLineWidth(1);
         cr.setSourceRGBA(...pal.line);
