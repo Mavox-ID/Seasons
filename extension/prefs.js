@@ -90,15 +90,6 @@ export default class SeasonsPrefs extends ExtensionPreferences {
         g3.add(spinRow(settings, 'ledge-depth', 'Max drift height on windows and dock (px)', 3, 40, 1, 0));
         piles.add(g3);
 
-        const gWinter = new Adw.PreferencesGroup({title: 'Winter scene'});
-        gWinter.add(switchRow(settings, 'winter-scene', 'Show winter scene', 'Shown in Winter mode along the bottom edge'));
-        gWinter.add(switchRow(settings, 'winter-house', 'Christmas house', 'Cozy cottage with glowing windows, wreath, and chimney smoke'));
-        gWinter.add(switchRow(settings, 'winter-tree', 'Christmas tree', 'Decorated pine tree with star topper'));
-        gWinter.add(switchRow(settings, 'winter-snowman', 'Snowman', 'Classic snowman with top hat, scarf, and carrot nose'));
-        gWinter.add(switchRow(settings, 'winter-lights', 'Twinkling lights', 'Gentle animated lights on the house and tree'));
-        gWinter.add(switchRow(settings, 'winter-truck-auto', 'Auto snow cleaner truck', 'Automatically drives across and clears whenever ground snow gets high'));
-        piles.add(gWinter);
-
         const sys = new Adw.PreferencesPage({title: 'System', icon_name: 'preferences-system-symbolic'});
         const g4 = new Adw.PreferencesGroup({title: 'Behavior'});
         g4.add(switchRow(settings, 'cursor-interaction', 'Cursor sweeps', 'Move the mouse through a pile or through falling snow, leaves and petals'));
@@ -114,8 +105,6 @@ export default class SeasonsPrefs extends ExtensionPreferences {
         });
         g5.add(shortcutRow(settings, 'toggle-shortcut', 'Toggle effects on/off'));
         g5.add(shortcutRow(settings, 'clear-shortcut', 'Sweep everything away'));
-        g5.add(shortcutRow(settings, 'snowball-shortcut', 'Throw snowball (3 build a snowman)'));
-        g5.add(shortcutRow(settings, 'truck-shortcut', 'Send snow cleaner truck'));
         sys.add(g5);
 
         window.add(fall);

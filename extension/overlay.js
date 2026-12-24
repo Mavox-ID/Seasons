@@ -5,15 +5,13 @@ import Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {SeasonSim, COL_W, occludedAt, seasonOf, K_LEAF, K_DROP, K_PETAL, K_MOTE} from './sim.js';
-import {WinterScene} from './scene.js';
 
 const PAD = 4;
 const SINK = 3;
-const PAINT_S = 0.45;
-const PAINT_SWEEP_S = 0.07;
+const PAINT_S = 0.09;
 const DOCK_MEMORY_S = 90;
 const FALLBACK_MS = 120;
-const SURFACE_S = 0.20;
+const SURFACE_S = 0.03;
 const RAY_Q = 4;
 const RAY_SLICES = 10;
 const LEAF_COLORS = [[201, 64, 27], [232, 122, 28], [240, 184, 40], [150, 82, 28], [176, 52, 38], [214, 150, 40]];
@@ -45,15 +43,10 @@ export class Overlay {
         this._surfAt = 0;
         this._surfDt = 0;
         this._surfList = null;
-        this._nudgeAt = 0;
-        this._ptrNear = false;
-        this._grabbing = false;
         this._flakeActors = [];
         this._flakeVis = new Uint8Array(1400);
         this._fw = new Float32Array(1400);
         this._fh = new Float32Array(1400);
-        this._ftx = new Int16Array(1400).fill(-32768);
-        this._fty = new Int16Array(1400).fill(-32768);
         this._fangPrev = new Float32Array(1400);
         this._rays = null;
         this._rayDirty = true;
@@ -65,11 +58,9 @@ export class Overlay {
         this._partActors = [];
         this._partVis = new Uint8Array(900);
         this._partGen = new Uint32Array(900);
-        this._partOp = new Int16Array(900).fill(-1);
         this._pileAreas = new Map();
         this._hv = new Float32Array(2048);
         this._dockMem = new Map();
-        this._scene = new WinterScene(this._sim);
         this._sigs = [];
     }
 
@@ -81,7 +72,6 @@ export class Overlay {
         this._root.add_child(this._rayLayer);
         this._root.add_child(this._pileLayer);
         this._root.add_child(this._flakeLayer);
-        this._scene.attach(this._root, this._flakeLayer);
 
         this._readSettings();
         this._attach();
@@ -89,15 +79,7 @@ export class Overlay {
 
         this._sigs.push([this._settings, this._settings.connect('changed', (_s, key) => this._onSetting(key))]);
         this._sigs.push([Main.layoutManager, Main.layoutManager.connect('monitors-changed', () => this._resize())]);
-        this._sigs.push([global.display, global.display.connect('restacked', () => {
-            this._surfAt = 0;
-            this._keepBehindWindows();
-        })]);
-        this._sigs.push([global.display, global.display.connect('grab-op-begin', () => { this._grabbing = true; })]);
-        this._sigs.push([global.display, global.display.connect('grab-op-end', () => {
-            this._grabbing = false;
-            this._surfAt = 0;
-        })]);
+        this._sigs.push([global.display, global.display.connect('restacked', () => this._keepBehindWindows())]);
         this._sigs.push([global.stage, global.stage.connect('before-update', () => this._onBeforeUpdate())]);
         for (const name of DRAG_BEGIN)
             this._sigs.push([Main.overview, Main.overview.connect(name, () => this._setDragging(true))]);
@@ -115,7 +97,6 @@ export class Overlay {
         }
         for (const [obj, id] of this._sigs) obj.disconnect(id);
         this._sigs = [];
-        this._scene?.destroy();
         if (this._root) {
             this._detach();
             this._root.destroy();
@@ -130,7 +111,6 @@ export class Overlay {
         this._rays = null;
         this._frameDriven = false;
         this._poked = false;
-        this._grabbing = false;
     }
 
     get season() {
@@ -150,22 +130,7 @@ export class Overlay {
 
     clear() {
         this._sim.clear();
-        this._scene?.clear();
         this._wake();
-    }
-
-    launchTruck() {
-        if (!this._root) return false;
-        const ok = this._scene.launchTruck();
-        if (ok) this._wake();
-        return ok;
-    }
-
-    throwSnowball() {
-        if (!this._root) return false;
-        const ok = this._scene.throwSnowball(this._ptr);
-        if (ok) this._wake();
-        return ok;
     }
 
     _readSettings() {
@@ -191,19 +156,12 @@ export class Overlay {
             behind: s.get_boolean('behind-windows'),
             hideFs: s.get_boolean('hide-on-fullscreen'),
             fps: s.get_int('fps'),
-            winterScene: s.get_boolean('winter-scene'),
-            winterHouse: s.get_boolean('winter-house'),
-            winterTree: s.get_boolean('winter-tree'),
-            winterSnowman: s.get_boolean('winter-snowman'),
-            winterLights: s.get_boolean('winter-lights'),
-            winterTruckAuto: s.get_boolean('winter-truck-auto'),
         };
         const c = this._cfg;
         this._sim.configure({
             intensity: c.intensity, density: c.density, wind: c.wind, accumulate: c.accumulate,
             melt: c.melt, cursor: c.cursor, flakeScale: c.flakeSize, depositRate: c.accSpeed, season: c.season,
         });
-        this._scene?.configure(c);
         if (prevSeason !== undefined && prevSeason !== c.season) {
             this._rayDirty = true;
             if (c.enabled && c.intensity !== 'off') this._sim.prefill();
@@ -217,11 +175,6 @@ export class Overlay {
         const wasIntensity = this._cfg.intensity;
         if (key === 'clear-counter') {
             this._sim.clear();
-            this._scene?.clear();
-        } else if (key === 'truck-counter') {
-            this._scene.launchTruck();
-        } else if (key === 'snowball-counter') {
-            this._scene.throwSnowball(this._ptr);
         } else {
             this._readSettings();
             if (key === 'behind-windows') {
@@ -301,7 +254,6 @@ export class Overlay {
         this._root.set_position(0, 0);
         this._root.set_size(W, H);
         this._sim.resize(W, H);
-        this._scene?.resize();
         for (const p of this._sim.piles.values()) p.dirty = true;
         this._wake();
     }
@@ -333,6 +285,11 @@ export class Overlay {
 
     _onTimer() {
         if (!this._root) return;
+        const now = GLib.get_monotonic_time() / 1e6;
+        if (this._frameDriven && this._last && now - this._last < 0.06) {
+            this._arm(FALLBACK_MS);
+            return;
+        }
         this._run();
     }
 
@@ -352,16 +309,11 @@ export class Overlay {
     _onBeforeUpdate() {
         if (!this._root) return;
         try {
-            const now = GLib.get_monotonic_time() / 1e6;
-            if (this._grabbing && this._root.visible && this._cfg.windowSnow && this._tracked.length) {
-                this._nudgeAt = now;
-                this._nudgeWindowPiles();
-                return;
-            }
             if (this._frameDriven) {
-                const minDt = 1 / Math.max(1, this._cfg.fps);
-                if (!this._last || now - this._last >= minDt * 0.92) this._run();
+                const now = GLib.get_monotonic_time() / 1e6;
+                if (!this._last || now - this._last >= 0.8 / Math.max(1, this._cfg.fps)) this._run();
             }
+            if (this._root && this._root.visible && this._tracked.length) this._nudgeWindowPiles();
         } catch (e) {
             console.error(`Seasons: error in frame hook: ${e}`);
         }
@@ -422,19 +374,12 @@ export class Overlay {
             this._sim.syncSurfaces(this._surfList, this._surfDt);
             this._surfDt = 0;
         }
-        this._ptrNear = this._sim.pointerNear(ptr);
         this._sim.step(dt, ptr);
-        this._scene?.step(dt, now, ptr);
         this._render(now);
 
-        if (this._root && this._root.visible && this._cfg.windowSnow && this._tracked.length && !this._grabbing && now - this._nudgeAt >= 0.08) {
-            this._nudgeAt = now;
-            this._nudgeWindowPiles();
-        }
-
-        if (this._sim.busy || this._scene?.busy || this._ptrNear) {
+        if (this._sim.busy || this._sim.pointerNear(ptr)) {
             this._frameDriven = true;
-            this._arm(Math.round(1000 / Math.max(1, c.fps)));
+            this._ensureTimer(FALLBACK_MS);
         } else {
             this._frameDriven = false;
             if (this._sim.piles.size > 0) this._arm(250);
@@ -470,37 +415,27 @@ export class Overlay {
         const ws = global.workspace_manager.get_active_workspace();
 
         const prof = this._sim.prof;
+        if (!prof.piles) {
+            this._tracked = [];
+            return [];
+        }
         const switching = this._workspaceSwitching();
         const wins = [];
         const tracked = [];
-        let hasOpenApp = false;
         for (const a of global.get_window_actors()) {
-            if (a.is_destroyed?.()) continue;
             const w = a.meta_window;
             if (!w) continue;
             const t = w.get_window_type();
             if (t !== Meta.WindowType.NORMAL && t !== Meta.WindowType.DIALOG && t !== Meta.WindowType.MODAL_DIALOG) continue;
             if (w.minimized) continue;
             if (!w.get_workspace() && !w.is_on_all_workspaces()) continue;
-            const title = w.get_title?.() ?? '';
-            const wmClass = (w.get_wm_class?.() ?? '').toLowerCase();
-            if (title.startsWith('Desktop Icons ') || title.includes('@!') || wmClass.includes('ding')) continue;
-            const onWs = w.located_on_workspace(ws);
-            if (onWs && a.visible && !w.is_override_redirect?.() && !w.is_skip_taskbar?.() && !w.skip_taskbar)
-                hasOpenApp = true;
-            if (!prof.piles) continue;
             const r = w.get_frame_rect();
             const fs = w.is_fullscreen();
             wins.push({
                 key: `w${w.get_stable_sequence()}`, x: r.x, y: r.y, w: r.width, h: r.height, win: w,
                 fs, mon: w.get_monitor(),
-                shown: a.visible && onWs && !fs && !switching && !this._displaced(a, w),
+                shown: a.visible && w.located_on_workspace(ws) && !fs && !switching && !this._displaced(a, w),
             });
-        }
-        this._scene?.setDesktopClear(!overview && !hasOpenApp);
-        if (!prof.piles) {
-            this._tracked = [];
-            return [];
         }
 
         const docks = c.dockSnow ? this._findDocks(mons, now) : [];
@@ -584,9 +519,7 @@ export class Overlay {
             try {
                 const a = t.actor;
                 if (!a || a === this._root || !a.visible || !a.mapped) return;
-                if (a.opacity === 0 || (typeof a.get_paint_opacity === 'function' && a.get_paint_opacity() === 0)) return;
                 const target = (a.dash && typeof a.dash.get_transformed_position === 'function') ? a.dash : a;
-                if (target.opacity === 0 || (typeof target.get_paint_opacity === 'function' && target.get_paint_opacity() === 0)) return;
                 const [x, y] = target.get_transformed_position();
                 const [w, h] = target.get_transformed_size();
                 if (!(w >= 120 && h >= 16 && h <= 260)) return;
@@ -632,8 +565,6 @@ export class Overlay {
         for (const a of this._flakeActors) a?.destroy();
         this._flakeActors = [];
         this._flakeVis.fill(0);
-        this._ftx.fill(-32768);
-        this._fty.fill(-32768);
         this._fangPrev.fill(0);
         this._flakeGen = this._sim.flakeGen;
     }
@@ -662,9 +593,8 @@ export class Overlay {
             style = `background-color: rgba(255,244,190,${alpha}); border-radius: ${w}px; box-shadow: 0 0 ${w * 2 + 2}px rgba(255,232,140,0.85);`;
         } else {
             w = h = flakePx(sim.fsz[i]);
-            style = w >= 4
-                ? `background-color: rgba(255,255,255,${alpha}); border-radius: ${w}px;`
-                : `background-color: rgba(255,255,255,${alpha});`;
+            const outline = w >= 4 ? 'border: 1px solid rgba(105,135,180,0.32);' : '';
+            style = `background-color: rgba(255,255,255,${alpha}); border-radius: ${w}px; ${outline}`;
         }
         const a = new St.Widget({reactive: false, width: w, height: h, style});
         if (kind === K_LEAF || kind === K_DROP || kind === K_PETAL) a.set_pivot_point(0.5, 0.5);
@@ -683,13 +613,7 @@ export class Overlay {
             if (sim.fAlive[i]) {
                 if (!a) a = this._flakeActors[i] = this._makeFlake(i);
                 if (!vis[i]) { a.show(); vis[i] = 1; }
-                const tx = Math.round(sim.fx[i] - this._fw[i] / 2);
-                const ty = Math.round(sim.fy[i] - this._fh[i] / 2);
-                if (this._ftx[i] !== tx || this._fty[i] !== ty) {
-                    a.set_translation(tx, ty, 0);
-                    this._ftx[i] = tx;
-                    this._fty[i] = ty;
-                }
+                a.set_translation(sim.fx[i] - this._fw[i] / 2, sim.fy[i] - this._fh[i] / 2, 0);
                 const kind = sim.fkind[i];
                 if (kind === K_LEAF || kind === K_DROP || kind === K_PETAL) {
                     const ang = sim.fang[i];
@@ -719,7 +643,8 @@ export class Overlay {
             const c = kind === 1 ? '225,238,255' : '165,200,240';
             return `background-color: rgb(${c}); border-radius: ${s}px;`;
         }
-        return `background-color: rgb(255,255,255); border-radius: ${s}px;`;
+        const outline = (kind !== 1 && s >= 3) ? 'border: 1px solid rgba(105,135,180,0.32);' : '';
+        return `background-color: rgb(255,255,255); border-radius: ${s}px; ${outline}`;
     }
 
     _renderParticles(sim) {
@@ -753,13 +678,9 @@ export class Overlay {
                     const k = 0.3 + 1.3 * Math.min(1, life);
                     a.set_scale(k, k);
                 }
-                const op = Math.round(fade * 255);
-                if (this._partOp[i] !== op) {
-                    a.opacity = op;
-                    this._partOp[i] = op;
-                }
+                a.opacity = Math.round(fade * 255);
                 const hw = kind === 3 ? 8 : s / 2, hh = kind === 3 ? 3 : s / 2;
-                a.set_translation(Math.round(sim.px[i] - hw), Math.round(sim.py[i] - hh), 0);
+                a.set_translation(sim.px[i] - hw, sim.py[i] - hh, 0);
             } else if (vis[i]) {
                 a.hide();
                 vis[i] = 0;
@@ -791,8 +712,7 @@ export class Overlay {
             if (e.w !== w || e.h !== h) { e.area.set_size(w, h); e.w = w; e.h = h; e.stale = true; }
             if (e.px !== px || e.py !== py) { e.area.set_position(px, py); e.px = px; e.py = py; }
             if (!e.vis) { e.area.show(); e.vis = true; e.stale = true; }
-            const paintInterval = this._ptrNear ? PAINT_SWEEP_S : PAINT_S;
-            if ((p.dirty || e.stale) && now - e.t >= paintInterval) {
+            if ((p.dirty || e.stale) && now - e.t >= PAINT_S) {
                 e.area.queue_repaint();
                 e.t = now; p.dirty = false; e.stale = false;
             }
@@ -864,8 +784,7 @@ export class Overlay {
         cr.newPath();
         cr.moveTo(xl, base + SINK);
         cr.lineTo(xl, base);
-        for (let k = i0; k < j0; k += 2) cr.lineTo(PAD + (k + 0.5) * COL_W, base - hv[k]);
-        if ((j0 - i0) % 2 === 0) cr.lineTo(PAD + (j0 - 0.5) * COL_W, base - hv[j0 - 1]);
+        for (let k = i0; k < j0; k++) cr.lineTo(PAD + (k + 0.5) * COL_W, base - hv[k]);
         cr.lineTo(xr, base);
         cr.lineTo(xr, base + SINK);
         cr.closePath();
@@ -875,8 +794,7 @@ export class Overlay {
         cr.newPath();
         cr.moveTo(xl, base + SINK);
         cr.lineTo(xl, base);
-        for (let k = i0; k < j0; k += 2) cr.lineTo(PAD + (k + 0.5) * COL_W, base - hv[k] * 0.38);
-        if ((j0 - i0) % 2 === 0) cr.lineTo(PAD + (j0 - 0.5) * COL_W, base - hv[j0 - 1] * 0.38);
+        for (let k = i0; k < j0; k++) cr.lineTo(PAD + (k + 0.5) * COL_W, base - hv[k] * 0.38);
         cr.lineTo(xr, base);
         cr.lineTo(xr, base + SINK);
         cr.closePath();
@@ -885,8 +803,7 @@ export class Overlay {
 
         cr.newPath();
         cr.moveTo(xl, base);
-        for (let k = i0; k < j0; k += 2) cr.lineTo(PAD + (k + 0.5) * COL_W, base - hv[k]);
-        if ((j0 - i0) % 2 === 0) cr.lineTo(PAD + (j0 - 0.5) * COL_W, base - hv[j0 - 1]);
+        for (let k = i0; k < j0; k++) cr.lineTo(PAD + (k + 0.5) * COL_W, base - hv[k]);
         cr.lineTo(xr, base);
         cr.setLineWidth(1);
         cr.setSourceRGBA(...pal.line);
