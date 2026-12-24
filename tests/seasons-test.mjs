@@ -91,6 +91,7 @@ const settings = M.makeSettings({
     enabled: true, season: 'autumn', intensity: 'heavy', density: 1, 'flake-size': 1, wind: 1, accumulate: true,
     'accumulation-speed': 2, melt: false, 'ground-snow': true, 'ground-depth': 24, 'window-snow': true, 'dock-snow': true,
     'ledge-depth': 12, 'cursor-interaction': true, 'behind-windows': false, 'hide-on-fullscreen': true, fps: 60,
+    'winter-scene': true, 'winter-house': true, 'winter-tree': true, 'winter-snowman': true, 'winter-lights': true, 'winter-truck-auto': false,
 });
 M.uiGroup.add_child(M.globalMock.window_group);
 M.globalMock._windows = [M.makeWindow(1, 100, 120, 600, 400)];

@@ -86,6 +86,14 @@ class SeasonsIndicator extends PanelMenu.Button {
         clear.connect('activate', () => overlay.clear());
         this.menu.addMenuItem(clear);
 
+        const snowball = new PopupMenu.PopupMenuItem('Throw snowball');
+        snowball.connect('activate', () => overlay.throwSnowball());
+        this.menu.addMenuItem(snowball);
+
+        const truck = new PopupMenu.PopupMenuItem('Send snow cleaner truck');
+        truck.connect('activate', () => overlay.launchTruck());
+        this.menu.addMenuItem(truck);
+
         const prefs = new PopupMenu.PopupMenuItem('Settings…');
         prefs.connect('activate', () => extension.openPreferences());
         this.menu.addMenuItem(prefs);
@@ -128,11 +136,17 @@ export default class SeasonsExtension extends Extension {
             () => this._settings.set_boolean('enabled', !this._settings.get_boolean('enabled')));
         Main.wm.addKeybinding('clear-shortcut', this._settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, modes,
             () => this._overlay.clear());
+        Main.wm.addKeybinding('snowball-shortcut', this._settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, modes,
+            () => this._overlay.throwSnowball());
+        Main.wm.addKeybinding('truck-shortcut', this._settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, modes,
+            () => this._overlay.launchTruck());
     }
 
     disable() {
         Main.wm.removeKeybinding('toggle-shortcut');
         Main.wm.removeKeybinding('clear-shortcut');
+        Main.wm.removeKeybinding('snowball-shortcut');
+        Main.wm.removeKeybinding('truck-shortcut');
 
         if (this._indicatorSig) {
             this._settings.disconnect(this._indicatorSig);

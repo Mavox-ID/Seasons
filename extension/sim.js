@@ -5,7 +5,7 @@ const FLAKE_CAP = 1400;
 const PART_CAP = 900;
 const SHED_SPEED = 700;
 const AREA_1080P = 1920 * 1080;
-const LEVEL_BASE = { off: 0, light: 90, steady: 230, heavy: 520, variable: 230 };
+const LEVEL_BASE = { off: 0, light: 60, steady: 120, heavy: 240, variable: 120 };
 
 export const SEASONS = ['winter', 'autumn', 'spring', 'summer'];
 export const K_SNOW = 0, K_LEAF = 1, K_DROP = 2, K_PETAL = 3, K_MOTE = 4;
@@ -645,6 +645,46 @@ export class SeasonSim {
         const g = Math.min(4, Math.ceil(area / 2.5)), each = area / g;
         for (let k = 0; k < g; k++) {
             this._spawnPart(cxm + (r() - 0.5) * R, sy - 2, ptr.vx * 0.35 + (r() - 0.5) * 180, ptr.vy * 0.25 - 40 - r() * 160, each, 0);
+        }
+    }
+
+    scoopSnowAt(x, y, R = 18) {
+        let scooped = 0;
+        let surfacePile = null;
+        for (const p of this.pileList) {
+            if (p.hidden) continue;
+            if (x < p.x0 - R || x > p.x1 + R || y < p.y - p.cap - R || y > p.y + R + 10) continue;
+            surfacePile = p;
+            if (p.maxH < 0.25) continue;
+            const i0 = Math.max(0, Math.floor((x - R - p.x0) / COL_W));
+            const i1 = Math.min(p.n - 1, Math.floor((x + R - p.x0) / COL_W));
+            let taken = 0;
+            for (let i = i0; i <= i1; i++) {
+                const h = p.cols[i];
+                if (h < 0.25) continue;
+                const cx = p.x0 + (i + 0.5) * COL_W;
+                if (Math.abs(cx - x) > R || occludedAt(p.occl, cx)) continue;
+                const take = Math.min(h * 0.45, 0.9);
+                p.cols[i] = h - take;
+                taken += take;
+            }
+            if (taken > 0) {
+                this._recalc(p);
+                p.dirty = true;
+                p.activeT = 0.4;
+                scooped += taken;
+            }
+        }
+        return {scooped, surfacePile};
+    }
+
+    splatAt(x, y, count = 14, spread = 2.5) {
+        const r = this.rand;
+        const n = Math.max(4, Math.min(28, count));
+        for (let k = 0; k < n; k++) {
+            const a = -Math.PI * r();
+            const sp = (40 + r() * 95) * (spread * 0.5);
+            this._spawnPart(x + (r() - 0.5) * 8, y, Math.cos(a) * sp, Math.sin(a) * sp * 0.75, 0, 1);
         }
     }
 
