@@ -135,55 +135,5 @@
       <summary>Internal counter: any change sweeps everything away</summary>
     </key>
 
-    <key name="winter-scene" type="b">
-      <default>true</default>
-      <summary>Show winter village scene (house, tree, snowman)</summary>
-    </key>
-
-    <key name="winter-house" type="b">
-      <default>true</default>
-      <summary>Show Christmas house with glowing windows and chimney smoke</summary>
-    </key>
-
-    <key name="winter-tree" type="b">
-      <default>true</default>
-      <summary>Show Christmas tree with ornaments and star</summary>
-    </key>
-
-    <key name="winter-snowman" type="b">
-      <default>true</default>
-      <summary>Show snowman on the bottom edge</summary>
-    </key>
-
-    <key name="winter-lights" type="b">
-      <default>true</default>
-      <summary>Show twinkling lights on the house and tree</summary>
-    </key>
-
-    <key name="winter-truck-auto" type="b">
-      <default>true</default>
-      <summary>Send the snow cleaner truck automatically when snow piles up</summary>
-    </key>
-
-    <key name="snowball-shortcut" type="as">
-      <default><![CDATA[['<Super><Alt>b']]]></default>
-      <summary>Shortcut: throw a snowball</summary>
-    </key>
-
-    <key name="truck-shortcut" type="as">
-      <default><![CDATA[['<Super><Alt>t']]]></default>
-      <summary>Shortcut: send the snow cleaner truck</summary>
-    </key>
-
-    <key name="truck-counter" type="i">
-      <default>0</default>
-      <summary>Internal counter: any change launches the snow cleaner truck</summary>
-    </key>
-
-    <key name="snowball-counter" type="i">
-      <default>0</default>
-      <summary>Internal counter: any change throws a snowball</summary>
-    </key>
-
   </schema>
 </schemalist>

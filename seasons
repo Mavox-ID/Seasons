@@ -22,8 +22,6 @@ seasons — control the seasonal effects
   seasons cursor on|off             sweep with the cursor
   seasons behind on|off             effects behind windows
   seasons clear                     sweep everything away
-  seasons snowball                  throw a snowball (winter)
-  seasons truck                     send the snow cleaner truck (winter)
   seasons prefs                     open the settings window
   seasons get <key>                 read any schema key
   seasons set <key> <value>         write any schema key
@@ -51,8 +49,6 @@ case "$cmd" in
     cursor) gs set $SCHEMA cursor-interaction "$(onoff "${1:-}")" ;;
     behind) gs set $SCHEMA behind-windows "$(onoff "${1:-}")" ;;
     clear)  n="$(gs get $SCHEMA clear-counter)"; gs set $SCHEMA clear-counter "$(( n + 1 ))" ;;
-    snowball) n="$(gs get $SCHEMA snowball-counter)"; gs set $SCHEMA snowball-counter "$(( n + 1 ))" ;;
-    truck)  n="$(gs get $SCHEMA truck-counter)"; gs set $SCHEMA truck-counter "$(( n + 1 ))" ;;
     prefs)  exec gnome-extensions prefs "$UUID" ;;
     get)    need key "${1:-}"; gs get $SCHEMA "$1" ;;
     set)    need key "${1:-}"; need value "${2:-}"; gs set $SCHEMA "$1" "$2" ;;
